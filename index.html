@@ -82,7 +82,7 @@ details[open]>summary .sec-arrow{transform:rotate(180deg)}
 <div id="mainView" class="hidden fixed inset-0 bg-black overflow-hidden select-none">
   <div id="playerContainer" class="absolute inset-0"></div>
   <div id="preContainer" class="pre-box absolute inset-0"></div>
-  <div class="absolute inset-0 z-[5]"></div>
+  <div id="vidShield" class="absolute inset-0 z-[5]"></div>
   <div id="floatingReactions" class="absolute inset-0 pointer-events-none overflow-hidden z-[36]"></div>
 
   <div id="titleBar" class="absolute left-6 bottom-6 md:left-10 md:bottom-10 z-10 max-w-[80%] glass rounded-3xl px-6 py-4 opacity-0 pointer-events-none">
@@ -198,6 +198,7 @@ details[open]>summary .sec-arrow{transform:rotate(180deg)}
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <input id="nameInput" placeholder="ชื่อของคุณ" maxlength="20" class="w-24 pill px-3 py-2 text-xs outline-none border border-transparent focus:border-pink-500 placeholder:text-slate-500">
+        <button onclick="if(confirm('ใช้เครื่องนี้เป็นจอหลัก (ทีวี/iPad) ใช่ไหม?'))setRole('main')" class="ibtn !w-9 !h-9 !text-sm" title="ใช้เครื่องนี้เป็นจอหลัก (ทีวี/iPad)" aria-label="ใช้เครื่องนี้เป็นจอหลัก">🖥️</button>
         <button onclick="shareRoom()" class="ibtn !w-9 !h-9 !text-sm">🔗</button>
       </div>
     </div>
@@ -206,7 +207,6 @@ details[open]>summary .sec-arrow{transform:rotate(180deg)}
       <input id="q" placeholder="ค้นหาเพลง หรือวางลิงก์ YouTube" class="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-500">
       <button onclick="doSearch()" class="grad rounded-full px-4 py-2 text-xs font-semibold">ค้นหา</button>
     </div>
-    <button onclick="if(confirm('ใช้เครื่องนี้เป็นจอหลัก (ทีวี) ใช่ไหม?'))setRole('main')" class="w-full text-center text-[11px] text-slate-400 hover:text-slate-200 underline">🖥️ ใช้เครื่องนี้เป็นจอหลัก (ทีวี/iPad)</button>
     <label class="k-only flex items-center justify-between label px-1"><span>✨ เติมคำว่า "คาราโอเกะ" ให้อัตโนมัติ</span><input type="checkbox" id="kar" checked class="accent-pink-500 w-4 h-4"></label>
   </header>
 
@@ -835,7 +835,7 @@ if (isMain) {
   document.addEventListener('keydown', e => { if (started && (e.key === 'f' || e.key === 'F')) document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); });
 }
 window.userStart = async () => {
-  started = true; needSound = false; $('tapPlay').classList.add('hidden');
+  started = true; needSound = false; $('tapPlay').classList.add('hidden'); try { iosTapDone(); } catch {}
   try { await document.documentElement.requestFullscreen(); } catch {}
   try { await navigator.wakeLock.request('screen'); } catch {}
   try {
@@ -984,6 +984,7 @@ function ytEvents() {
     onStateChange: e => {
       if (e.target === pre) { if (e.data === 1 && !preReady) { preReady = true; try { e.target.pauseVideo(); } catch {} } return; }
       if (e.data === 1 || e.data === 2) { showLoading(false); clearTimeout(loadTimer); }
+      if (isIPadOS && needSound && e.target === player && (e.data === 1 || e.data === 2)) iosSoundFix();
       if (e.data === 1) { resumeTries = 0; errSkips = 0; }
       if (e.data === 1 && e.target === player && ccEnabled && ccDoneFor !== playToken) { ccDoneFor = playToken; applyCC(); }
       if (e.data === 2 && e.target === player && wantPlaying() && resumeTries < 5) {      // ถูกพักโดยไม่ได้ตั้งใจ → สั่งเล่นต่อเอง
@@ -1016,8 +1017,26 @@ function tryUnmuteIOS() {      // iPad/iPhone: เริ่มเล่นแบ
   try {
     if (!player.isMuted()) return;
     player.unMute(); player.setVolume(ui.volume);
-    setTimeout(() => { try { if (player && player.isMuted()) { needSound = true; $('tapPlay').classList.remove('hidden'); } } catch {} }, 700);
+    setTimeout(() => { try { if (player && player.isMuted()) iosAskTap(); } catch {} }, 700);
   } catch {}
+}
+/* iPad: การสั่งเปิดเสียงจากหน้าเว็บไม่ถูกนับเป็นการแตะของ YouTube ต้องให้แตะ "ที่ตัววิดีโอ" จริง ๆ 1 ครั้ง
+   จึงเปิดช่องให้นิ้วแตะทะลุไปถึงวิดีโอ (ปิดแผ่นกันแตะชั่วคราว) แล้วสั่งเปิดเสียงทันทีที่ตัวเล่นรับการแตะ */
+const TAP_TXT = $('tapPlay').textContent;
+function iosShield(off) { const sh = $('vidShield'); if (sh) sh.style.pointerEvents = off ? 'none' : ''; $('tapPlay').classList.toggle('pointer-events-none', !!off); }
+function iosAskTap() {
+  needSound = true; $('tapPlay').textContent = '👆 แตะที่ภาพวิดีโอ 1 ครั้งเพื่อเปิดเสียง'; $('tapPlay').classList.remove('hidden'); iosShield(true);
+}
+function iosTapDone() { needSound = false; $('tapPlay').textContent = TAP_TXT; $('tapPlay').classList.add('hidden'); iosShield(false); }
+let iosFixT;
+function iosSoundFix() {
+  clearTimeout(iosFixT);
+  iosFixT = setTimeout(() => {
+    try {
+      player.unMute(); player.setVolume(ui.volume); if (player.getPlayerState() !== 1) player.playVideo();
+      setTimeout(() => { try { if (player && !player.isMuted()) iosTapDone(); } catch {} }, 600);
+    } catch {}
+  }, 250);
 }
 function makeOrLoad(videoId, start, my) {
   if (player && ++loadCount >= 4) { loadCount = 0; try { player.destroy(); } catch {} player = null; }      // สร้างตัวเล่นใหม่ทุก 8 เพลง กันอุปกรณ์ค้างสะสม
