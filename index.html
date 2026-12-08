@@ -984,14 +984,18 @@ function ytEvents() {
     onStateChange: e => {
       if (e.target === pre) { if (e.data === 1 && !preReady) { preReady = true; try { e.target.pauseVideo(); } catch {} } return; }
       if (e.data === 1 || e.data === 2) { showLoading(false); clearTimeout(loadTimer); }
-      if (isIPadOS && needSound && e.target === player && (e.data === 1 || e.data === 2)) iosSoundFix();
+      if (isIPadOS && e.target === player) {
+        if (e.data === 1 && !iosAudioOK && !needSound) iosAskTap();
+        else if (e.data === 2 && iosLast === 1 && needSound && !iosAudioOK && Date.now() - iosAskAt > 600) iosSoundFix();
+        iosLast = e.data;
+      }
       if (e.data === 1) { resumeTries = 0; errSkips = 0; }
       if (e.data === 1 && e.target === player && ccEnabled && ccDoneFor !== playToken) { ccDoneFor = playToken; applyCC(); }
       if (e.data === 2 && e.target === player && wantPlaying() && resumeTries < 5) {      // ถูกพักโดยไม่ได้ตั้งใจ → สั่งเล่นต่อเอง
         resumeTries++;
         setTimeout(() => { try { if (e.target === player && player.getPlayerState() === 2 && wantPlaying()) player.playVideo(); } catch {} }, 500);
       }
-      if (e.data === 1) { applyCC(); if (isIPadOS) setTimeout(tryUnmuteIOS, 400); if (!needSound) $('tapPlay').classList.add('hidden'); setTimeout(preloadNext, 1500); if (mode === 'quiz') armQuizTimer(); }
+      if (e.data === 1) { applyCC(); if (!needSound) $('tapPlay').classList.add('hidden'); setTimeout(preloadNext, 1500); if (mode === 'quiz') armQuizTimer(); }
       if (e.data === 0) {
         if (mode === 'quiz') { const r = quiz.round; if (r && r.status !== 'revealed') { try { player.seekTo(r.start, true); player.playVideo(); } catch {} } }
         else if (currentSong) skipSong();
@@ -1012,36 +1016,34 @@ function ytEvents() {
     }
   };
 }
-function tryUnmuteIOS() {      // iPad/iPhone: เริ่มเล่นแบบปิดเสียงก่อน (ไม่โดนบล็อก) แล้วลองเปิดเสียง ถ้าไม่ได้ให้ขึ้นปุ่มแตะเพื่อเปิดเสียงทันที
-  if (!isIPadOS || !started || !player || !player.isMuted) return;
-  try {
-    if (!player.isMuted()) return;
-    player.unMute(); player.setVolume(ui.volume);
-    setTimeout(() => { try { if (player && player.isMuted()) iosAskTap(); } catch {} }, 700);
-  } catch {}
-}
-/* iPad: การสั่งเปิดเสียงจากหน้าเว็บไม่ถูกนับเป็นการแตะของ YouTube ต้องให้แตะ "ที่ตัววิดีโอ" จริง ๆ 1 ครั้ง
-   จึงเปิดช่องให้นิ้วแตะทะลุไปถึงวิดีโอ (ปิดแผ่นกันแตะชั่วคราว) แล้วสั่งเปิดเสียงทันทีที่ตัวเล่นรับการแตะ */
+/* iPad: YouTube บอกว่า "ไม่ได้ปิดเสียง" ทั้งที่ iOS ยังไม่ปล่อยเสียงออกจริง (isMuted โกหก) จึงเช็คจากสถานะไม่ได้
+   เลยบังคับให้แตะ "ที่ตัววิดีโอ" 1 ครั้งทุกครั้งที่สร้างตัวเล่นใหม่ — การแตะลงในวิดีโอโดยตรงคือสิ่งเดียวที่ iOS ยอมให้เปิดเสียง
+   ช่องแตะ: เปิดแผ่นกันแตะชั่วคราวให้นิ้วทะลุไปถึงวิดีโอ แล้วจับว่าแตะแล้วจาก (1) โฟกัสย้ายเข้า iframe (2) วิดีโอถูกพักหลังแตะ */
+let iosAudioOK = false, iosLast = -1, iosAskAt = 0, iosFixT, iosPoll;
 const TAP_TXT = $('tapPlay').textContent;
 function iosShield(off) { const sh = $('vidShield'); if (sh) sh.style.pointerEvents = off ? 'none' : ''; $('tapPlay').classList.toggle('pointer-events-none', !!off); }
 function iosAskTap() {
-  needSound = true; $('tapPlay').textContent = '👆 แตะที่ภาพวิดีโอ 1 ครั้งเพื่อเปิดเสียง'; $('tapPlay').classList.remove('hidden'); iosShield(true);
+  needSound = true; iosAskAt = Date.now();
+  $('tapPlay').textContent = '👆 แตะที่ภาพวิดีโอ 1 ครั้งเพื่อเปิดเสียง'; $('tapPlay').classList.remove('hidden'); iosShield(true);
+  clearInterval(iosPoll); iosPoll = setInterval(() => { try { if (document.activeElement && document.activeElement.tagName === 'IFRAME' && Date.now() - iosAskAt > 600) iosSoundFix(); } catch {} }, 300);
 }
-function iosTapDone() { needSound = false; $('tapPlay').textContent = TAP_TXT; $('tapPlay').classList.add('hidden'); iosShield(false); }
-let iosFixT;
+function iosTapDone() { needSound = false; clearInterval(iosPoll); $('tapPlay').textContent = TAP_TXT; $('tapPlay').classList.add('hidden'); iosShield(false); }
+window.addEventListener('blur', () => { setTimeout(() => { try { if (needSound && !iosAudioOK && document.activeElement && document.activeElement.tagName === 'IFRAME') iosSoundFix(); } catch {} }, 50); });
 function iosSoundFix() {
   clearTimeout(iosFixT);
   iosFixT = setTimeout(() => {
     try {
-      player.unMute(); player.setVolume(ui.volume); if (player.getPlayerState() !== 1) player.playVideo();
-      setTimeout(() => { try { if (player && !player.isMuted()) iosTapDone(); } catch {} }, 600);
+      iosAudioOK = true; iosTapDone();
+      player.unMute(); player.setVolume(ui.volume); player.playVideo();
+      [400, 1200].forEach(ms => setTimeout(() => { try { player.unMute(); player.setVolume(ui.volume); if (player.getPlayerState() === 2 && wantPlaying()) player.playVideo(); } catch {} }, ms));
     } catch {}
-  }, 250);
+  }, 200);
 }
 function makeOrLoad(videoId, start, my) {
-  if (player && ++loadCount >= 4) { loadCount = 0; try { player.destroy(); } catch {} player = null; }      // สร้างตัวเล่นใหม่ทุก 8 เพลง กันอุปกรณ์ค้างสะสม
+  if (player && ++loadCount >= 4 && !isIPadOS) { loadCount = 0; try { player.destroy(); } catch {} player = null; }      // สร้างตัวเล่นใหม่ทุก 8 เพลง กันอุปกรณ์ค้างสะสม
   if (!player) {
     $('playerContainer').innerHTML = '<div id="ytTarget" class="w-full h-full"></div>';
+    iosAudioOK = false; iosLast = -1;
     player = new YT.Player('ytTarget', {
       width: '100%', height: '100%', videoId,
       playerVars: { autoplay: 1, mute: isIPadOS ? 1 : 0, start: start || 0, cc_load_policy: ccEnabled ? 1 : 0, cc_lang_pref: 'th', controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
