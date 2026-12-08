@@ -4,7 +4,7 @@
   "short_name": "Karaoke",
   "description": "คาราโอเกะและเกมทายเพลงสำหรับปาร์ตี้ ควบคุมผ่านมือถือ",
   "lang": "th",
-  "start_url": "./?remote=1",
+  "start_url": "./?app=1",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0a0a12",

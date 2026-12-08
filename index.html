@@ -101,7 +101,7 @@ details[open]>summary .sec-arrow{transform:rotate(180deg)}
       <p id="roomCode" class="pill px-4 py-1.5 text-sm text-slate-300"></p>
       <p id="idleHint" class="text-pink-300 text-sm min-h-[1.25rem]"></p>
       <a href="https://www.youtube.com/" target="_blank" rel="noopener" class="text-xs text-slate-500 hover:text-slate-300 underline">มี YouTube Premium? ล็อกอินในเบราว์เซอร์นี้ก่อนเพื่อดูแบบไม่มีโฆษณา ↗</a>
-      <div class="flex items-center gap-4"><button onclick="setRoomCode()" class="text-xs text-pink-300 hover:text-pink-200 underline">ตั้งรหัสห้องเอง</button><button onclick="newRoom()" class="text-xs text-slate-500 hover:text-slate-300 underline">เริ่มห้องใหม่ (สุ่มรหัส)</button></div>
+      <div class="flex items-center gap-4"><button onclick="setRoomCode()" class="text-xs text-pink-300 hover:text-pink-200 underline">ตั้งรหัสห้องเอง</button><button onclick="newRoom()" class="text-xs text-slate-500 hover:text-slate-300 underline">เริ่มห้องใหม่ (สุ่มรหัส)</button><button onclick="setRole('remote')" class="text-xs text-slate-500 hover:text-slate-300 underline">📱 ใช้เครื่องนี้เป็นรีโมท</button></div>
       <button id="startBtn" onclick="userStart()" class="grad inline-flex items-center gap-2 px-10 py-4 rounded-full text-lg font-bold shadow-[0_12px_40px_rgba(255,79,139,.4)]"><svg viewBox="0 0 24 24" class="w-6 h-6" fill="currentColor" aria-label="เล่น"><path d="M8 5v14l11-7z"/></svg> แตะเพื่อเริ่ม (เต็มจอ)</button>
     </div>
   </div>
@@ -206,6 +206,7 @@ details[open]>summary .sec-arrow{transform:rotate(180deg)}
       <input id="q" placeholder="ค้นหาเพลง หรือวางลิงก์ YouTube" class="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-500">
       <button onclick="doSearch()" class="grad rounded-full px-4 py-2 text-xs font-semibold">ค้นหา</button>
     </div>
+    <button onclick="if(confirm('ใช้เครื่องนี้เป็นจอหลัก (ทีวี) ใช่ไหม?'))setRole('main')" class="w-full text-center text-[11px] text-slate-400 hover:text-slate-200 underline">🖥️ ใช้เครื่องนี้เป็นจอหลัก (ทีวี/iPad)</button>
     <label class="k-only flex items-center justify-between label px-1"><span>✨ เติมคำว่า "คาราโอเกะ" ให้อัตโนมัติ</span><input type="checkbox" id="kar" checked class="accent-pink-500 w-4 h-4"></label>
   </header>
 
@@ -619,7 +620,18 @@ function videoId(u) {
 
 /* ======= ห้อง / โหมด ======= */
 const params = new URLSearchParams(location.search);
-const isMain = params.get('remote') !== '1';
+const isStandaloneApp = (window.navigator.standalone === true) || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const isIPadOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let savedRole = ''; try { savedRole = localStorage.getItem('karaokeRole') || ''; } catch {}
+/* บทบาทของเครื่อง: เปิดจากไอคอนหน้าโฮม (standalone) ให้ใช้ค่าที่เคยเลือกไว้ก่อน · ถ้ายังไม่เคยเลือกให้เป็นรีโมทเหมือนเดิม · เปิดผ่านเบราว์เซอร์ใช้ ?remote=1 เป็นรีโมท ไม่ใส่ = จอหลัก */
+const rp = params.get('remote');
+const role = (isStandaloneApp && savedRole) ? savedRole : rp === '1' ? 'remote' : rp === '0' ? 'main' : (isStandaloneApp ? 'remote' : 'main');
+const isMain = role === 'main';
+window.setRole = r => {
+  try { localStorage.setItem('karaokeRole', r); } catch {}
+  const p = new URLSearchParams(location.search); p.set('remote', r === 'main' ? '0' : '1');
+  location.replace(location.href.split(/[?#]/)[0] + '?' + p.toString());
+};
 if (isMain) {      // จอหลัก: เปิด "โหมดประหยัดเครื่อง" เป็นค่าเริ่มต้น · สลับได้จากมือถือ (แท็บควบคุม) หรือกดปุ่ม L บนคีย์บอร์ด
   document.documentElement.classList.add('lite');
   window.addEventListener('resize', () => applyRes());
@@ -978,7 +990,7 @@ function ytEvents() {
         resumeTries++;
         setTimeout(() => { try { if (e.target === player && player.getPlayerState() === 2 && wantPlaying()) player.playVideo(); } catch {} }, 500);
       }
-      if (e.data === 1) { applyCC(); if (!needSound) $('tapPlay').classList.add('hidden'); setTimeout(preloadNext, 1500); if (mode === 'quiz') armQuizTimer(); }
+      if (e.data === 1) { applyCC(); if (isIPadOS) setTimeout(tryUnmuteIOS, 400); if (!needSound) $('tapPlay').classList.add('hidden'); setTimeout(preloadNext, 1500); if (mode === 'quiz') armQuizTimer(); }
       if (e.data === 0) {
         if (mode === 'quiz') { const r = quiz.round; if (r && r.status !== 'revealed') { try { player.seekTo(r.start, true); player.playVideo(); } catch {} } }
         else if (currentSong) skipSong();
@@ -999,13 +1011,21 @@ function ytEvents() {
     }
   };
 }
+function tryUnmuteIOS() {      // iPad/iPhone: เริ่มเล่นแบบปิดเสียงก่อน (ไม่โดนบล็อก) แล้วลองเปิดเสียง ถ้าไม่ได้ให้ขึ้นปุ่มแตะเพื่อเปิดเสียงทันที
+  if (!isIPadOS || !started || !player || !player.isMuted) return;
+  try {
+    if (!player.isMuted()) return;
+    player.unMute(); player.setVolume(ui.volume);
+    setTimeout(() => { try { if (player && player.isMuted()) { needSound = true; $('tapPlay').classList.remove('hidden'); } } catch {} }, 700);
+  } catch {}
+}
 function makeOrLoad(videoId, start, my) {
   if (player && ++loadCount >= 4) { loadCount = 0; try { player.destroy(); } catch {} player = null; }      // สร้างตัวเล่นใหม่ทุก 8 เพลง กันอุปกรณ์ค้างสะสม
   if (!player) {
     $('playerContainer').innerHTML = '<div id="ytTarget" class="w-full h-full"></div>';
     player = new YT.Player('ytTarget', {
       width: '100%', height: '100%', videoId,
-      playerVars: { autoplay: 1, start: start || 0, cc_load_policy: ccEnabled ? 1 : 0, cc_lang_pref: 'th', controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
+      playerVars: { autoplay: 1, mute: isIPadOS ? 1 : 0, start: start || 0, cc_load_policy: ccEnabled ? 1 : 0, cc_lang_pref: 'th', controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
       events: ytEvents()
     });
   } else {
