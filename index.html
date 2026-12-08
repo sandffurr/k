@@ -828,7 +828,7 @@ function updateIdle() {
   $('idleHint').textContent = mode === 'quiz' ? 'โหมดทายเพลง รอแอดมินเริ่มรอบแรก' : currentSong ? `กำลังเล่น: ${currentSong.title}` : (queue.length ? 'กำลังโหลดเพลง...' : 'ยังไม่มีเพลงในคิว เพิ่มเพลงจากมือถือได้เลย');
 }
 window.goFullscreen = async () => { try { await document.documentElement.requestFullscreen(); } catch { toast('เบราว์เซอร์ไม่อนุญาตให้เต็มจอ ลองกด F11'); } };
-function updateFs() { $('fsBtn').classList.toggle('hidden', !isMain || !started || !!document.fullscreenElement); }
+function updateFs() { $('fsBtn').classList.toggle('hidden', !isMain || !started || !!document.fullscreenElement || isStandaloneApp); }
 if (isMain) {
   document.addEventListener('fullscreenchange', updateFs);
   $('mainView').addEventListener('dblclick', () => { if (!started) return; document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); });
